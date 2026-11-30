@@ -1,0 +1,59 @@
+name: Moreira PLAY 3.0.1 - Android candidate (sem publicar)
+on:
+  push:
+    branches: [moreira-play-canonical]
+    paths:
+      - 'MoreiraTVAndroid/**'
+      - '.github/workflows/moreira-play-android-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: moreira-play-android-candidate
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Preparar SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          if [ ! -d "$sdk/platforms/android-35" ] || [ ! -d "$sdk/build-tools/35.0.0" ]; then
+            manager="$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)"
+            yes | "$manager" --licenses >/dev/null || true
+            "$manager" --install 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - name: Verificar identidade e roteamento do catalogo
+        working-directory: MoreiraTVAndroid
+        run: |
+          set -euo pipefail
+          grep -Fq "applicationId 'br.com.moreiraplay.app'" app/build.gradle
+          grep -Fq "versionCode 301" app/build.gradle
+          grep -Fq "versionName '3.0.1'" app/build.gradle
+          grep -Fq 'content.setOnClickListener(watch);artwork.setOnClickListener(watch);' app/src/main/java/br/com/moreira/tv/MainActivity.java
+          grep -Fq 'openCatalogItem(shownItems.get(pos),type)' app/src/main/java/br/com/moreira/tv/MainActivity.java
+          grep -Fq 'startActivity(intent);' app/src/main/java/br/com/moreira/tv/MainActivity.java
+      - name: Compilar e executar testes locais sem publicar
+        working-directory: MoreiraTVAndroid
+        run: gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace
+      - name: Validar metadados do APK candidato
+        shell: bash
+        run: |
+          apk=MoreiraTVAndroid/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "name='br.com.moreiraplay.app' versionCode='301' versionName='3.0.1'"
