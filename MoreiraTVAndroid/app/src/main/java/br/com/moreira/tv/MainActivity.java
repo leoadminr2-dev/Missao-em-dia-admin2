@@ -267,10 +267,17 @@ public class MainActivity extends Activity {
                 long saved="live".equals(type)?0:LocalLibrary.lastPosition(MainActivity.this,libraryAccount,type,itemId(item,type));
                 content.addView(label(saved>30000?"▶ CONTINUAR ASSISTINDO":"TOQUE PARA ASSISTIR",10,saved>30000?ACCENT:MUTED,false));
                 card.addView(content,new LinearLayout.LayoutParams(0,-2,1));
+                // The favorite button is independently clickable; route artwork and title taps explicitly.
+                final String itemKind=type;
+                View.OnClickListener watch=v->openCatalogItem(item,itemKind);
+                View.OnLongClickListener options=v->{if(itemKind.equals(type))showItemOptions(item);return true;};
+                content.setOnClickListener(watch);artwork.setOnClickListener(watch);
+                content.setOnLongClickListener(options);artwork.setOnLongClickListener(options);
                 String id=itemId(item,type);
                 Button fav=button(LocalLibrary.isFavorite(MainActivity.this,libraryAccount,type,id)?"★":"☆",false);
                 fav.setTextSize(22);fav.setTextColor(ACCENT);
                 fav.setContentDescription("Alternar favorito");
+                fav.setFocusable(false);
                 fav.setOnClickListener(v->{if(id.isEmpty())return;LocalLibrary.toggleFavorite(MainActivity.this,libraryAccount,type,id);filter();});
                 card.addView(fav,new LinearLayout.LayoutParams(dp(48),dp(44)));
                 LinearLayout wrap=vertical();wrap.setPadding(0,0,0,dp(6));wrap.addView(card);
@@ -291,8 +298,7 @@ public class MainActivity extends Activity {
         });
         list.setOnItemClickListener((parent,v,pos,id)->{
             if(pos<shownItems.size()){
-                JSONObject it=shownItems.get(pos);
-                if("series".equals(type)&&!it.optBoolean("__recent"))showSeries(it);else play(it,type);
+                openCatalogItem(shownItems.get(pos),type);
             }
         });
         list.setOnItemLongClickListener((parent,v,pos,id)->{
@@ -300,6 +306,10 @@ public class MainActivity extends Activity {
             return true;
         });
         updateTabs();updateShelves();
+    }
+    private void openCatalogItem(JSONObject item,String kind){
+        if(!kind.equals(type))return;
+        if("series".equals(kind)&&!item.optBoolean("__recent"))showSeries(item);else play(item,kind);
     }
     private void showItemOptions(JSONObject obj){
         String selectedId=itemId(obj,type);
@@ -479,8 +489,11 @@ public class MainActivity extends Activity {
         intent.putExtra("channel_index",ids.indexOf(selectedId));
     }
     private void play(JSONObject obj,String kind){
-        String id="series".equals(kind)?obj.optString("episode_id",obj.optString("id","")):obj.optString("stream_id","");
-        if(id.isEmpty()){setStatus("Item sem ID de transmissão.",true);return;}
+        String id="series".equals(kind)?obj.optString("episode_id",obj.optString("id","")):itemId(obj,kind);
+        if(id.trim().isEmpty()||"null".equalsIgnoreCase(id.trim())){
+            setStatus("Item sem ID de transmissão.",true);
+            android.widget.Toast.makeText(this,"Este item não possui identificador de reprodução.",android.widget.Toast.LENGTH_LONG).show();return;
+        }
         String ext="live".equals(kind)?"m3u8":obj.optString("container_extension",obj.optString("ext","mp4"));
         if(ext.isEmpty())ext="mp4";
         LocalLibrary.remember(this,libraryAccount,kind,id,titleOf(obj),ext,artOf(obj));
